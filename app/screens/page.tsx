@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
+import { isScreenCloudAccount } from "@/lib/screencloud";
 import { ScreensPage, type LocationGroup, type LocationOption, type ScreenRow } from "./screens-page";
 
 export default async function ScreensPageRoute() {
@@ -93,6 +94,9 @@ export default async function ScreensPageRoute() {
       playlist_name: s.playlist_id ? (playlistNameMap[s.playlist_id.toString()] ?? null) : null,
       layout_id: s.layout_id ? s.layout_id.toString() : null,
       layout_name: s.layout_id ? (layoutNameMap[s.layout_id.toString()] ?? null) : null,
+      ext_id: typeof s.ext_id === "string" ? s.ext_id : null,
+      filler_image_url: typeof s.filler_image_url === "string" ? s.filler_image_url : null,
+      last_request: s.last_request instanceof Date ? s.last_request.toISOString() : null,
     };
 
     groupMap.get(locId)!.screens.push(screen);
@@ -101,5 +105,13 @@ export default async function ScreensPageRoute() {
   const locationGroups = Array.from(groupMap.values());
   const alwaysCharge = process.env.NEXT_DEVICE_ALWAYS_CHARGE === "true";
 
-  return <ScreensPage locationGroups={locationGroups} locations={locations} alwaysCharge={alwaysCharge} />;
+  return (
+    <ScreensPage
+      locationGroups={locationGroups}
+      locations={locations}
+      alwaysCharge={alwaysCharge}
+      isScreenCloud={isScreenCloudAccount(account)}
+      now={Date.now()}
+    />
+  );
 }

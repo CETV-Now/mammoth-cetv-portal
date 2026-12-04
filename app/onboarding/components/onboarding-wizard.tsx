@@ -5,12 +5,15 @@ import { usePostHog } from "posthog-js/react";
 import { StepAbout } from "./step-about";
 import { StepLocation } from "./step-location";
 import { StepDeviceOrder } from "./step-device-order";
+import { StepScreenCloud } from "./step-screencloud";
+import { SCREENCLOUD } from "@/lib/screencloud-shared";
 
 interface Account {
   _id: string;
   name: string;
   onboardingStep: number;
   onboardingComplete: boolean;
+  ext_partner: string | null;
 }
 
 interface OnboardingWizardProps {
@@ -25,6 +28,13 @@ const STEP_LABELS = [
   "About You",
   "Add Location",
   "Order Device",
+];
+
+// ScreenCloud accounts link their ScreenCloud screen instead of ordering a device.
+const SCREENCLOUD_STEP_LABELS = [
+  "About You",
+  "Add Location",
+  "Connect ScreenCloud",
 ];
 
 const STEP_VIEWED_EVENTS = [
@@ -42,11 +52,13 @@ export function OnboardingWizard({ step: initialStep, account, firstName, lastNa
   const [step, setStep] = useState(initialStep);
   const [screenId, setScreenId] = useState<string | null>(null);
   const ph = usePostHog();
+  const isScreenCloud = account.ext_partner === SCREENCLOUD;
+  const stepLabels = isScreenCloud ? SCREENCLOUD_STEP_LABELS : STEP_LABELS;
 
   useEffect(() => {
-    const event = STEP_VIEWED_EVENTS[step - 1];
+    const event = isScreenCloud && step === 3 ? "onboarding_screencloud_viewed" : STEP_VIEWED_EVENTS[step - 1];
     if (event) ph?.capture(event);
-  }, [step, ph]);
+  }, [step, ph, isScreenCloud]);
 
   function advance() {
     const event = STEP_COMPLETED_EVENTS[step - 1];
@@ -68,7 +80,7 @@ export function OnboardingWizard({ step: initialStep, account, firstName, lastNa
         </div>
 
         <div className="flex items-center justify-center mb-10 gap-2">
-          {STEP_LABELS.map((label, index) => {
+          {stepLabels.map((label, index) => {
             const stepNum = index + 1;
             const isComplete = stepNum < step;
             const isCurrent = stepNum === step;
@@ -90,7 +102,7 @@ export function OnboardingWizard({ step: initialStep, account, firstName, lastNa
                     {label}
                   </span>
                 </div>
-                {index < STEP_LABELS.length - 1 && (
+                {index < stepLabels.length - 1 && (
                   <div className={`h-px w-12 mx-2 mb-5 ${isComplete ? "bg-primary" : "bg-border"}`} />
                 )}
               </div>
@@ -100,8 +112,8 @@ export function OnboardingWizard({ step: initialStep, account, firstName, lastNa
 
         <div className="bg-card rounded-xl border shadow p-6">
           {step === 1 && <StepAbout onComplete={advance} firstName={firstName} lastName={lastName} />}
-          {step === 2 && <StepLocation onComplete={completeLocation} />}
-          {step === 3 && <StepDeviceOrder alwaysCharge={alwaysCharge} />}
+          {step === 2 && <StepLocation onComplete={completeLocation} isScreenCloud={isScreenCloud} />}
+          {step === 3 && (isScreenCloud ? <StepScreenCloud screenId={screenId} /> : <StepDeviceOrder alwaysCharge={alwaysCharge} />)}
         </div>
       </div>
     </div>

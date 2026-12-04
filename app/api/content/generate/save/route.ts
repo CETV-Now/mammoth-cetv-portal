@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import clientPromise from "@/lib/mongodb";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 export const runtime = "nodejs";
 
@@ -18,6 +19,9 @@ export async function POST(req: Request) {
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const { imageUrl, name, runtime: runtimeVal } = await req.json();
   if (!imageUrl || !name) {

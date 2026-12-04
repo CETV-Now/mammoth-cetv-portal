@@ -4,12 +4,16 @@ import Stripe from "stripe";
 import clientPromise from "@/lib/mongodb";
 import { stripe } from "@/lib/stripe";
 import { tasks } from "@trigger.dev/sdk";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 export async function POST(req: Request) {
   const { userId } = await auth();
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const body = await req.json();
   const { shippingAddress, paymentMethodId, promoCodeId, screenId, locationId } = body;

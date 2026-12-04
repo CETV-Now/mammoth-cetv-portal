@@ -21,7 +21,7 @@ interface AddressData {
   long: number;
 }
 
-export function StepLocation({ onComplete }: { onComplete: (screenId: string) => void }) {
+export function StepLocation({ onComplete, isScreenCloud = false }: { onComplete: (screenId: string) => void; isScreenCloud?: boolean }) {
   const [locationName, setLocationName] = useState("");
   const [addressInput, setAddressInput] = useState("");
   const [predictions, setPredictions] = useState<Prediction[]>([]);
@@ -138,7 +138,9 @@ export function StepLocation({ onComplete }: { onComplete: (screenId: string) =>
       <div>
         <h2 className="text-lg font-semibold">Add Your Location</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Tell us about the location where you'll install your CETV screen.
+          {isScreenCloud
+            ? "Tell us where your ScreenCloud screen is. Advertisers use the address to choose where their ads run."
+            : "Tell us about the location where you'll install your CETV screen."}
         </p>
       </div>
 
@@ -186,6 +188,7 @@ export function StepLocation({ onComplete }: { onComplete: (screenId: string) =>
         )}
       </div>
 
+      {!isScreenCloud && (
       <div className="space-y-2">
         <Label>Does this screen have sound?</Label>
         <div className="flex rounded-md border overflow-hidden text-sm w-fit">
@@ -205,6 +208,7 @@ export function StepLocation({ onComplete }: { onComplete: (screenId: string) =>
           </button>
         </div>
       </div>
+      )}
 
       <Button type="submit" className="w-full" disabled={isSubmitting || !mapsReady}>
         {isSubmitting ? "Saving..." : "Continue"}

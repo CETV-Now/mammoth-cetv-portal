@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { Tv } from "lucide-react";
 import clientPromise from "@/lib/mongodb";
+import { isScreenCloudAccount } from "@/lib/screencloud";
 
 export default async function DashboardPage() {
   const { userId } = await auth();
@@ -20,6 +21,11 @@ export default async function DashboardPage() {
   const account = await db.collection("accounts").findOne({ _id: user!.account_id });
   if (!account?.onboardingComplete) {
     redirect("/onboarding");
+  }
+
+  // the text below is about devices and content; ScreenCloud accounts have neither
+  if (isScreenCloudAccount(account)) {
+    redirect("/screens");
   }
 
   return (

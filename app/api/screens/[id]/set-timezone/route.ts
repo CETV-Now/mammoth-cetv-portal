@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 const VALID_TIMEZONES = new Set([
   "America/New_York",
@@ -21,6 +22,9 @@ export async function POST(
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const { id } = await params;
 

@@ -3,6 +3,7 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import clientPromise from "@/lib/mongodb";
 import path from "path";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 const s3 = new S3Client({
   region: process.env.AWS_REGION!,
@@ -17,6 +18,9 @@ export async function POST(req: Request) {
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const body = await req.json();
   const { filename, contentType } = body;

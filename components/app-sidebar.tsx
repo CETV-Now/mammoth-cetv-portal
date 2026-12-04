@@ -18,11 +18,15 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { LucideIcon } from "lucide-react";
+import { SCREENCLOUD } from "@/lib/screencloud-shared";
 
 interface MenuItem {
   title: string;
   icon: LucideIcon;
   url: string;
+  // ScreenCloud accounts manage content, playlists, channels and layouts in
+  // ScreenCloud, so they only see the items marked here.
+  screenCloud?: boolean;
 }
 
 interface NavigationGroup {
@@ -38,6 +42,7 @@ const navigationGroups: NavigationGroup[] = [
         title: "Locations & Screens",
         url: "/screens",
         icon: Monitor,
+        screenCloud: true,
       },
       {
         title: "Content Library",
@@ -68,13 +73,18 @@ const navigationGroups: NavigationGroup[] = [
         title: "My Account",
         url: "/account",
         icon: User,
+        screenCloud: true,
       },
     ],
   },
 ];
 
-export function AppSidebar() {
+export function AppSidebar({ extPartner }: { extPartner: string | null }) {
   const pathname = usePathname();
+  const isScreenCloud = extPartner === SCREENCLOUD;
+  const groups = isScreenCloud
+    ? navigationGroups.map((g) => ({ ...g, items: g.items.filter((i) => i.screenCloud) }))
+    : navigationGroups;
 
   return (
     <Sidebar collapsible="icon">
@@ -90,7 +100,7 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {navigationGroups.map((group) => (
+        {groups.map((group) => (
           <SidebarGroup key={group.title}>
             <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
             <SidebarGroupContent>

@@ -2,6 +2,17 @@ import { auth } from "@clerk/nextjs/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
 import { generateInstallCode } from "@/lib/installCode";
+import {
+  SCREEN_ID_TAKEN_ERROR,
+  isDuplicateKeyError,
+  isScreenCloudAccount,
+  isScreenIdTaken,
+  isValidScreenId,
+  logScreenCloudScreenLinked,
+  normalizeScreenId,
+  parseFillerUrl,
+  screenCloudScreenFields,
+} from "@/lib/screencloud";
 
 export async function GET() {
   const { userId } = await auth();
@@ -86,11 +97,32 @@ export async function POST(req: Request) {
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // ScreenCloud accounts: the Screen ID is required, there's no install code,
+  // and ops get a system event to include the screen in the next Vengo export.
+  const isScreenCloud = isScreenCloudAccount(account);
+  let deviceFields: Record<string, unknown>;
+  let extId = "";
+  if (isScreenCloud) {
+    if (!isValidScreenId(body.ext_id)) {
+      return Response.json({ error: "Enter the screen's ScreenCloud Screen ID" }, { status: 400 });
+    }
+    extId = normalizeScreenId(body.ext_id);
+    const filler = parseFillerUrl(body.filler_image_url);
+    if (!filler.ok) {
+      return Response.json({ error: "Invalid filler image" }, { status: 400 });
+    }
+    if (await isScreenIdTaken(db, extId)) {
+      return Response.json({ error: SCREEN_ID_TAKEN_ERROR }, { status: 409 });
+    }
+    deviceFields = { ...screenCloudScreenFields(), ext_id: extId, ...(filler.url ? { filler_image_url: filler.url } : {}) };
+  } else {
+    deviceFields = { installCode: await generateInstallCode(db), audio_enabled: audio_enabled === true };
+  }
+
   const now = new Date();
   const cetvNetworkId = new ObjectId(process.env.CETV_NETWORK_ID);
-  const installCode = await generateInstallCode(db);
 
-  const newScreen = await db.collection("screens").insertOne({
+  const screenDoc = {
     account_id: account._id,
     location_id: locationId,
     screen_name,
@@ -106,12 +138,30 @@ export async function POST(req: Request) {
     ad_serving_mode: "ad-supported",
     layout_id: null,
     playlist_id: null,
-    installCode,
-    audio_enabled: audio_enabled === true,
+    ...deviceFields,
     created_at: now,
     updated_at: now,
     tag: "CETVNEWTESTING",
-  });
+  };
 
-  return Response.json({ screenId: newScreen.insertedId.toString() }, { status: 201 });
+  let insertedId: ObjectId;
+  try {
+    insertedId = (await db.collection("screens").insertOne(screenDoc)).insertedId;
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      return Response.json({ error: SCREEN_ID_TAKEN_ERROR }, { status: 409 });
+    }
+    throw err;
+  }
+
+  if (isScreenCloud) {
+    await logScreenCloudScreenLinked({
+      account,
+      screen: { _id: insertedId, screen_name, location_id: locationId, location_name: location.name },
+      extId,
+      onboarding: false,
+    });
+  }
+
+  return Response.json({ screenId: insertedId.toString() }, { status: 201 });
 }

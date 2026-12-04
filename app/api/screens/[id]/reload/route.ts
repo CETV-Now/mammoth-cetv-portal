@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 export async function POST(
   _req: Request,
@@ -10,6 +11,9 @@ export async function POST(
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const { id } = await params;
 

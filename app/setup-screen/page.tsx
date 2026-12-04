@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import clientPromise from "@/lib/mongodb";
+import { isScreenCloudAccount } from "@/lib/screencloud";
 import { ActivateScreenList, type UnactivatedScreen } from "./setup-screen-client";
 
 const staticSteps = [
@@ -40,6 +41,7 @@ export default async function SetupScreenPage({
 
   const account = await db.collection("accounts").findOne({ _id: user.account_id });
   if (!account?.onboardingComplete) redirect("/onboarding");
+  if (isScreenCloudAccount(account)) redirect("/screens");
 
   const rawScreens = await db
     .collection("screens")

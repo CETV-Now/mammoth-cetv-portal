@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
 import { generateInstallCode } from "@/lib/installCode";
+import { isScreenCloudAccount, screenCloudScreenFields } from "@/lib/screencloud";
 
 export async function POST(req: Request) {
   const { userId } = await auth();
@@ -24,9 +25,16 @@ export async function POST(req: Request) {
     return Response.json({ error: "User not found" }, { status: 404 });
   }
 
+  const account = await db.collection("accounts").findOne({ _id: user.account_id });
+  // ScreenCloud accounts: no device, so no install code. The Screen ID (ext_id)
+  // is added in step 3 (/api/onboarding/screencloud).
+  const isScreenCloud = isScreenCloudAccount(account);
+
   const now = new Date();
   const cetvNetworkId = new ObjectId(process.env.CETV_NETWORK_ID);
-  const installCode = await generateInstallCode(db);
+  const deviceFields = isScreenCloud
+    ? screenCloudScreenFields()
+    : { installCode: await generateInstallCode(db), audio_enabled: audio_enabled === true };
 
   const session = client.startSession();
   try {
@@ -72,8 +80,7 @@ export async function POST(req: Request) {
           ad_serving_mode: "ad-supported",
           layout_id: null,
           playlist_id: null,
-          installCode,
-          audio_enabled: audio_enabled === true,
+          ...deviceFields,
           created_at: now,
           updated_at: now,
           tag: "CETVNEWTESTING",

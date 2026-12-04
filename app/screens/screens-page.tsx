@@ -11,6 +11,9 @@ const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!
 import { CheckCircle2, Globe, MoreHorizontal, Pencil, Power, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { ActivateScreenModal } from "@/components/activate-screen-modal";
+import { FillerImageInput, ScreenIdInput } from "@/components/screencloud-fields";
+import { isValidScreenId } from "@/lib/screencloud-shared";
+import { ScreenCloudScreenTable } from "./screencloud-screens";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -52,6 +55,10 @@ export interface ScreenRow {
   playlist_name: string | null;
   layout_id: string | null;
   layout_name: string | null;
+  // ScreenCloud screens
+  ext_id: string | null;
+  filler_image_url: string | null;
+  last_request: string | null;
 }
 
 const US_TIMEZONES = [
@@ -80,9 +87,12 @@ interface ScreensPageProps {
   locationGroups: LocationGroup[];
   locations: LocationOption[];
   alwaysCharge: boolean;
+  // ScreenCloud account: its screens are linked by Screen ID, with no device
+  isScreenCloud: boolean;
+  now: number;
 }
 
-export function ScreensPage({ locationGroups: initial, locations, alwaysCharge }: ScreensPageProps) {
+export function ScreensPage({ locationGroups: initial, locations, alwaysCharge, isScreenCloud, now }: ScreensPageProps) {
   const router = useRouter();
   const [locationGroups, setLocationGroups] = React.useState(initial);
   const [editingLocation, setEditingLocation] = React.useState<{ id: string; name: string; screenCount: number } | null>(null);
@@ -125,7 +135,7 @@ export function ScreensPage({ locationGroups: initial, locations, alwaysCharge }
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Locations &amp; Screens</h1>
         <div className="flex gap-2">
-          {!selectMode && (
+          {!selectMode && !isScreenCloud && (
             <Button variant="outline" onClick={() => setSelectMode(true)}>Select</Button>
           )}
           <Button onClick={() => setAddScreenOpen(true)}>Add Screen</Button>
@@ -142,6 +152,8 @@ export function ScreensPage({ locationGroups: initial, locations, alwaysCharge }
             key={group.location_id}
             group={group}
             alwaysCharge={alwaysCharge}
+            isScreenCloud={isScreenCloud}
+            now={now}
             selectMode={selectMode}
             selectedIds={selectedIds}
             onToggleScreen={toggleScreen}
@@ -161,6 +173,7 @@ export function ScreensPage({ locationGroups: initial, locations, alwaysCharge }
         open={addScreenOpen}
         onOpenChange={setAddScreenOpen}
         locations={locations}
+        isScreenCloud={isScreenCloud}
         onSaved={() => router.refresh()}
       />
 
@@ -218,6 +231,8 @@ export function ScreensPage({ locationGroups: initial, locations, alwaysCharge }
 function LocationSection({
   group,
   alwaysCharge,
+  isScreenCloud,
+  now,
   selectMode,
   selectedIds,
   onToggleScreen,
@@ -225,6 +240,8 @@ function LocationSection({
 }: {
   group: LocationGroup;
   alwaysCharge: boolean;
+  isScreenCloud: boolean;
+  now: number;
   selectMode: boolean;
   selectedIds: Set<string>;
   onToggleScreen: (id: string) => void;
@@ -238,6 +255,9 @@ function LocationSection({
       >
         {group.location_name}
       </button>
+      {isScreenCloud ? (
+        <ScreenCloudScreenTable screens={group.screens} now={now} />
+      ) : (
       <div className="rounded-md border">
         <table className="w-full text-sm table-fixed">
           <colgroup>
@@ -281,6 +301,7 @@ function LocationSection({
           </tbody>
         </table>
       </div>
+      )}
     </div>
   );
 }
@@ -1313,11 +1334,15 @@ function AddScreenModal({
   open,
   onOpenChange,
   locations,
+  isScreenCloud,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   locations: LocationOption[];
+  // ScreenCloud accounts: Screen ID required, optional filler, no sound
+  // question and no device order afterwards
+  isScreenCloud: boolean;
   onSaved: () => void;
 }) {
   const [step, setStep] = React.useState<ModalStep>("form");
@@ -1333,6 +1358,9 @@ function AddScreenModal({
   const [isAddressSelected, setIsAddressSelected] = React.useState(false);
   const [mapsReady, setMapsReady] = React.useState(false);
   const [audioEnabled, setAudioEnabled] = React.useState(false);
+  const [extId, setExtId] = React.useState("");
+  const [fillerUrl, setFillerUrl] = React.useState<string | null>(null);
+  const [fillerUploading, setFillerUploading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   // order step state
   const [createdScreenId, setCreatedScreenId] = React.useState("");
@@ -1369,6 +1397,8 @@ function AddScreenModal({
       setCreatedLocationId("");
       setShippingAddress({ line1: "", city: "", state: "", zip: "" });
       setAudioEnabled(false);
+      setExtId("");
+      setFillerUrl(null);
     }
   }, [open]);
 
@@ -1419,6 +1449,8 @@ function AddScreenModal({
     if (!screenName.trim()) { toast.error("Screen name is required"); return; }
     if (mode === "existing" && !locationId) { toast.error("Please select a location"); return; }
     if (mode === "new" && !locName.trim()) { toast.error("Location name is required"); return; }
+    if (isScreenCloud && !isValidScreenId(extId)) { toast.error("Enter the screen's ScreenCloud Screen ID"); return; }
+    const screenCloudBody = isScreenCloud ? { ext_id: extId, filler_image_url: fillerUrl } : {};
 
     setSaving(true);
     try {
@@ -1429,7 +1461,7 @@ function AddScreenModal({
         const res = await fetch("/api/screens", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ location_id: locationId, screen_name: screenName.trim(), audio_enabled: audioEnabled }),
+          body: JSON.stringify({ location_id: locationId, screen_name: screenName.trim(), audio_enabled: audioEnabled, ...screenCloudBody }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({}));
@@ -1440,13 +1472,13 @@ function AddScreenModal({
         locId = locationId;
 
         // Fetch location address for shipping prefill
-        const locRes = await fetch(`/api/locations/${locationId}`);
-        if (locRes.ok) {
+        const locRes = isScreenCloud ? null : await fetch(`/api/locations/${locationId}`);
+        if (locRes?.ok) {
           const locData = await locRes.json();
           setShippingAddress({ line1: locData.address ?? "", city: locData.city ?? "", state: locData.state ?? "", zip: locData.zip ?? "" });
         }
       } else {
-        const body: Record<string, unknown> = { name: locName.trim(), screen_name: screenName.trim(), audio_enabled: audioEnabled };
+        const body: Record<string, unknown> = { name: locName.trim(), screen_name: screenName.trim(), audio_enabled: audioEnabled, ...screenCloudBody };
         if (addressData) {
           body.address = addressData.address;
           body.city = addressData.city;
@@ -1471,6 +1503,13 @@ function AddScreenModal({
         if (addressData) {
           setShippingAddress({ line1: addressData.address, city: addressData.city, state: addressData.state, zip: addressData.zip });
         }
+      }
+
+      if (isScreenCloud) {
+        toast.success("Screen linked. It starts showing ads on the app's next turn.");
+        onSaved();
+        onOpenChange(false);
+        return;
       }
 
       setCreatedScreenId(screenId);
@@ -1565,6 +1604,12 @@ function AddScreenModal({
                 <Input value={screenName} onChange={(e) => setScreenName(e.target.value)} placeholder="e.g. Screen 1" />
               </div>
 
+              {isScreenCloud ? (
+                <>
+                  <ScreenIdInput value={extId} onChange={setExtId} disabled={saving} />
+                  <FillerImageInput value={fillerUrl} onChange={setFillerUrl} onUploadingChange={setFillerUploading} disabled={saving} />
+                </>
+              ) : (
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="audio-enabled"
@@ -1573,10 +1618,11 @@ function AddScreenModal({
                 />
                 <Label htmlFor="audio-enabled">Does this screen have sound?</Label>
               </div>
+              )}
             </div>
             <div className="flex gap-2 justify-end pt-1">
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button onClick={handleSave} disabled={saving}>{saving ? "Adding..." : "Add Screen"}</Button>
+              <Button onClick={handleSave} disabled={saving || fillerUploading}>{saving ? "Adding..." : "Add Screen"}</Button>
             </div>
           </>
         )}

@@ -43,6 +43,7 @@ export default async function OnboardingPage() {
     name: account.name,
     onboardingStep: step,
     onboardingComplete: account.onboardingComplete ?? false,
+    ext_partner: account.ext_partner ?? null,
   };
 
   const alwaysCharge = process.env.NEXT_DEVICE_ALWAYS_CHARGE === "true";

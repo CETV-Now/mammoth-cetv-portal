@@ -24,6 +24,13 @@ No test suite is configured. Copy `.env.example` to `.env.local` — it document
 - **Clerk** email-only signup. `middleware.ts` protects everything except `/sign-in`, `/sign-up`, and `/api/webhooks/clerk` (Clerk webhooks verified with Svix using `CLERK_WEBHOOK_SECRET`).
 - The onboarding wizard (`app/onboarding/`) walks new users through: location details (Google Places autocomplete) → ad-serving mode (Ad Free vs Ad Supported) → channel selection → device order. Steps 2–3 are skippable; the device order (step 4) is mandatory — users who abandon it are routed back to it before reaching the dashboard.
 
+### ScreenCloud accounts
+
+- Accounts with `ext_partner: "ScreenCloud"` (`platform` stays `"CETV"`) are ScreenCloud customers running the CETV Now ScreenCloud app. They're set at sign-up from the `screencloud.*` host (`unsafeMetadata` → Clerk webhook); after that the UI follows the account, never the host. See `SCREENCLOUD_ONBOARDING_PLAN.md`.
+- Onboarding step 3 is "Connect ScreenCloud" (Screen ID → `screens.ext_id`, lowercased) instead of the device order. Screens get `lib/screencloud.ts` `screenCloudScreenFields()` and no install code.
+- They only see Locations & Screens and My Account. Content/playlists/channels/layouts pages redirect via segment `layout.tsx`, and their APIs return 403 through `rejectScreenCloudAccount()`. Add that guard to any new API route those accounts shouldn't use.
+- A Screen ID must be unique across all screens (`isScreenIdTaken`). New ScreenCloud screens linked in the portal write a `system_events` row for ops (`lib/log-system-event.ts`).
+
 ### Payments (Stripe)
 
 - `lib/stripe.ts` exposes a **lazy-initialized proxy** — the Stripe client is only constructed on first use so the module can be imported without `STRIPE_SECRET_KEY` at build time. Keep this pattern; do not instantiate Stripe at module top level.

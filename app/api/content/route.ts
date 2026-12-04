@@ -3,6 +3,7 @@ import { tasks } from "@trigger.dev/sdk";
 import { ObjectId } from "mongodb";
 import sharp from "sharp";
 import clientPromise from "@/lib/mongodb";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,9 @@ export async function GET(req: Request) {
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status") === "archived" ? "archived" : "active";
@@ -50,6 +54,9 @@ export async function POST(req: Request) {
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const body = await req.json();
   const { name, url, mimeType, runtime, type: contentType = "promotion", is16_9 } = body;

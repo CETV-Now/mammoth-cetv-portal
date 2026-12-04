@@ -1,11 +1,15 @@
 import { auth } from "@clerk/nextjs/server";
 import clientPromise from "@/lib/mongodb";
+import { rejectScreenCloudAccount } from "@/lib/screencloud";
 
 export async function PATCH(req: Request) {
   const { userId } = await auth();
   if (!userId) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const screenCloudBlocked = await rejectScreenCloudAccount();
+  if (screenCloudBlocked) return screenCloudBlocked;
 
   const body = await req.json();
   const { channels } = body;

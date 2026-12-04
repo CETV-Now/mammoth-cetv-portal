@@ -2,6 +2,15 @@ import { auth } from "@clerk/nextjs/server";
 import { tasks } from "@trigger.dev/sdk/v3";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
+import {
+  SCREENCLOUD,
+  SCREEN_ID_TAKEN_ERROR,
+  isDuplicateKeyError,
+  isScreenIdTaken,
+  isValidScreenId,
+  normalizeScreenId,
+  parseFillerUrl,
+} from "@/lib/screencloud";
 
 export async function GET(
   _req: Request,
@@ -83,6 +92,43 @@ export async function PATCH(
   const body = await req.json();
   const now = new Date();
   const update: Record<string, unknown> = { updated_at: now };
+  const unset: Record<string, ""> = {};
+  const isScreenCloudScreen = screen.ext_partner === SCREENCLOUD;
+
+  if (isScreenCloudScreen && ("playlist_id" in body || "layout_id" in body)) {
+    return Response.json({ error: "ScreenCloud screens get their content from ScreenCloud" }, { status: 400 });
+  }
+
+  // ScreenCloud screens: change the Screen ID. The old ScreenCloud screen keeps
+  // its cached config for up to 4h, then shows "Not linked". No system event:
+  // that's only for new screens.
+  if ("ext_id" in body) {
+    if (!isScreenCloudScreen) {
+      return Response.json({ error: "Not a ScreenCloud screen" }, { status: 400 });
+    }
+    if (!isValidScreenId(body.ext_id)) {
+      return Response.json({ error: "Enter the screen's ScreenCloud Screen ID" }, { status: 400 });
+    }
+    const extId = normalizeScreenId(body.ext_id);
+    if (extId !== screen.ext_id) {
+      if (await isScreenIdTaken(db, extId, screen._id)) {
+        return Response.json({ error: SCREEN_ID_TAKEN_ERROR }, { status: 409 });
+      }
+      update.ext_id = extId;
+    }
+  }
+
+  if ("filler_image_url" in body) {
+    if (!isScreenCloudScreen) {
+      return Response.json({ error: "Not a ScreenCloud screen" }, { status: 400 });
+    }
+    const filler = parseFillerUrl(body.filler_image_url);
+    if (!filler.ok) {
+      return Response.json({ error: "Invalid filler image" }, { status: 400 });
+    }
+    if (filler.url) update.filler_image_url = filler.url;
+    else unset.filler_image_url = "";
+  }
 
   if ("screen_name" in body) {
     const screenName = typeof body.screen_name === "string" ? body.screen_name.trim() : null;
@@ -102,10 +148,27 @@ export async function PATCH(
     update.status = body.status;
     if (body.status === "deleted") {
       update.deleted_date = now;
+      // Release the Screen ID so it can be linked again (services looks screens
+      // up by ext_id alone, deleted or not). The app's next /ads gets a 404 and
+      // it shows "Not linked".
+      if (isScreenCloudScreen && screen.ext_id) {
+        update.deleted_ext_id = screen.ext_id;
+        unset.ext_id = "";
+        delete update.ext_id;
+      }
     }
   }
 
-  await db.collection("screens").updateOne({ _id: screenId }, { $set: update });
+  try {
+    await db
+      .collection("screens")
+      .updateOne({ _id: screenId }, Object.keys(unset).length ? { $set: update, $unset: unset } : { $set: update });
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      return Response.json({ error: SCREEN_ID_TAKEN_ERROR }, { status: 409 });
+    }
+    throw err;
+  }
 
   // Fire refresh-screen when a playlist or layout assignment changes (not on deletion)
   const isAssignmentChange = ("playlist_id" in body || "layout_id" in body) && !("status" in body);

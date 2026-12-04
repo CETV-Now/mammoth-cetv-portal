@@ -3,6 +3,7 @@ import { Webhook } from "svix";
 import { ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb";
 import { tasks } from "@trigger.dev/sdk";
+import { SCREENCLOUD } from "@/lib/screencloud-shared";
 
 interface ClerkUserCreatedEvent {
   type: "user.created";
@@ -11,6 +12,7 @@ interface ClerkUserCreatedEvent {
     first_name: string | null;
     last_name: string | null;
     email_addresses: Array<{ email_address: string }>;
+    unsafe_metadata?: Record<string, unknown>;
   };
 }
 
@@ -61,6 +63,10 @@ export async function POST(req: Request) {
   const firstName = first_name ?? "";
   const lastName = last_name ?? "";
   const email = email_addresses[0]?.email_address ?? "";
+  // Set by app/sign-up when the user signed up at screencloud.cetvnow.com. Only
+  // that exact value is accepted; platform stays "CETV" either way.
+  const extPartner = event.data.unsafe_metadata?.ext_partner === SCREENCLOUD ? SCREENCLOUD : null;
+  const partnerFields = extPartner ? { ext_partner: extPartner } : {};
 
   console.log("[clerk webhook] Processing user.created for:", clerkUserId, email);
 
@@ -87,11 +93,12 @@ export async function POST(req: Request) {
       onboardingComplete: false,
       status: "active",
       platform: "CETV",
+      ...partnerFields,
       created_at: now,
       updated_at: now,
     });
 
-    console.log("[clerk webhook] Account created:", accountId.toString());
+    console.log("[clerk webhook] Account created:", accountId.toString(), extPartner ?? "");
 
     await db.collection("users").insertOne({
       account_id: accountId,
@@ -101,6 +108,7 @@ export async function POST(req: Request) {
       email,
       status: "active",
       platform: "CETV",
+      ...partnerFields,
       created_at: now,
       updated_at: now,
     });
