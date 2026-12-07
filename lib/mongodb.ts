@@ -1,4 +1,5 @@
 import { MongoClient, type MongoClientOptions } from "mongodb";
+import { attachDatabasePool } from "@vercel/functions";
 
 const uri = process.env.MONGODB_URI?.trim();
 if (!uri) {
@@ -25,22 +26,37 @@ const options: MongoClientOptions = {
   retryWrites: true,
 };
 
-let client: MongoClient;
-let clientPromise: Promise<MongoClient>;
+const globalWithMongo = global as typeof globalThis & {
+  _mongoClientPromise?: Promise<MongoClient>;
+};
 
-if (process.env.NODE_ENV === "development") {
-  let globalWithMongo = global as typeof globalThis & {
-    _mongoClientPromise?: Promise<MongoClient>;
-  };
-
+// One client per instance, created on first use rather than on import: the
+// root layout imports this on every page (sign-in included), and a connect
+// started at import with nobody awaiting it surfaced in Sentry as an unhandled
+// MongoServerSelectionError (CETV-ASDS-2). A failed connect is dropped, so the
+// next request tries again instead of reusing the rejected promise until the
+// instance restarts.
+function connect(): Promise<MongoClient> {
   if (!globalWithMongo._mongoClientPromise) {
-    client = new MongoClient(uri, options);
-    globalWithMongo._mongoClientPromise = client.connect();
+    const client = new MongoClient(uri!, options);
+    // Fluid Compute can freeze the instance between invocations; this closes
+    // idle pooled connections before it suspends so a stale socket isn't reused.
+    attachDatabasePool(client);
+    const pending: Promise<MongoClient> = client.connect().catch((err) => {
+      if (globalWithMongo._mongoClientPromise === pending) globalWithMongo._mongoClientPromise = undefined;
+      client.close().catch(() => {});
+      throw err;
+    });
+    globalWithMongo._mongoClientPromise = pending;
   }
-  clientPromise = globalWithMongo._mongoClientPromise;
-} else {
-  client = new MongoClient(uri, options);
-  clientPromise = client.connect();
+  return globalWithMongo._mongoClientPromise;
 }
+
+// Callers `await clientPromise`; awaiting this connects (or reuses the client).
+const clientPromise: PromiseLike<MongoClient> = {
+  then(onfulfilled, onrejected) {
+    return connect().then(onfulfilled, onrejected);
+  },
+};
 
 export default clientPromise;
